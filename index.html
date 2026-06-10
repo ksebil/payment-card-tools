@@ -17,7 +17,9 @@
     background:var(--panel);position:sticky;top:0;z-index:10}
   header h1{font-size:16px;margin:0;font-weight:600}
   header .tag{color:var(--muted);font-size:12px}
-  header input{margin-left:auto;background:var(--panel2);border:1px solid var(--border);color:var(--fg);
+  header a.brand{margin-left:auto;color:var(--accent);text-decoration:none;font-size:12px;white-space:nowrap}
+  header a.brand:hover{text-decoration:underline}
+  header input{background:var(--panel2);border:1px solid var(--border);color:var(--fg);
     padding:7px 12px;border-radius:8px;width:240px;font-size:13px}
   .prodwarn{display:flex;align-items:center;gap:8px;padding:9px 18px;font-size:12.5px;line-height:1.4;
     background:rgba(210,153,34,.18);border-bottom:1px solid var(--border);color:#7a5c00}
@@ -25,6 +27,11 @@
   .prodwarn button{margin:0 0 0 auto;background:none;border:none;color:#7a5c00;cursor:pointer;font-size:14px;padding:2px 6px;flex:none}
   .prodwarn button:hover{color:#000}
   .prodwarn.hidden{display:none}
+  footer{padding:14px 18px;border-top:1px solid var(--border);background:var(--panel);color:var(--muted);
+    font-size:12.5px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  footer a{color:var(--accent);text-decoration:none}
+  footer a:hover{text-decoration:underline}
+  footer .sep{color:var(--border)}
   .layout{display:flex;min-height:calc(100vh - 53px)}
   nav{width:248px;border-right:1px solid var(--border);background:var(--panel);overflow-y:auto;
     max-height:calc(100vh - 53px);position:sticky;top:53px;flex:none}
@@ -78,6 +85,7 @@
 <header>
   <h1>💳 ISOKit</h1>
   <span class="tag">ISO 8583 · EMV · Track · Crypto · Converters</span>
+  <a class="brand" href="https://eldaitconsultancy.com/" target="_blank" rel="noopener">ELDA IT Consultancy ↗</a>
   <input id="search" type="text" placeholder="Filter tools…" />
 </header>
 <div class="prodwarn" id="prodwarn">
@@ -89,6 +97,12 @@
   <nav id="nav"></nav>
   <main id="main"></main>
 </div>
+<footer>
+  <span>Questions &amp; collaboration:</span>
+  <a href="mailto:Ns.neslihansimsek@gmail.com?subject=ISOKit%20%E2%80%93%20question%20%2F%20collaboration">Ns.neslihansimsek@gmail.com</a>
+  <span class="sep">·</span>
+  <a href="https://eldaitconsultancy.com/" target="_blank" rel="noopener">ELDA IT Consultancy ↗</a>
+</footer>
 
 <script>
 /* ============================================================ *
@@ -707,6 +721,169 @@ tool('ISO 8583','msg','ISO 8583 Message Parser','Field-by-field parse: MTI → b
     h+='<table><thead><tr><th>DE</th><th>Name</th><th>Type</th><th>Len</th><th>Value</th></tr></thead><tbody>'+r.rows.map(row=>`<tr><td class="k">${row[0]}</td><td>${esc(row[1])}</td><td>${row[2]}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td></tr>`).join('')+'</tbody></table>';
     if(r.leftover) h+=`<p class="hint">⚠️ ${r.leftover.length} unparsed trailing chars: <code>${esc(r.leftover.slice(0,60))}</code></p>`;
     setOut($('#o',c),h);
+  }catch(e){ setOut($('#o',c),esc(e)); } };
+});
+
+/* ============================================================ *
+ *  FRAUD / RISK — reference data                               *
+ * ============================================================ */
+const hex2=x=>x.toString(16).padStart(2,'0').toUpperCase();
+function decodeBitfield(hex,nBytes,map){
+  const b=hexToBytes(hex);
+  if(b.length!==nBytes) throw `Expected ${nBytes} bytes (${nBytes*2} hex chars), got ${b.length}`;
+  const set=[]; for(const [bi,mask,txt,risk] of map) if((b[bi]&mask)!==0) set.push({bi,mask,txt,risk});
+  return {bytes:b,set};
+}
+function bitLabel(bi,mask){ let n=0,m=mask; while(m>1){m>>=1;n++;} return `B${bi+1} b${n+1}`; }
+function pill(cls,txt){ return `<span class="pill ${cls}">${esc(txt)}</span>`; }
+
+// TVR — Terminal Verification Results (tag 95, 5 bytes). risk flag = fraud/exception-relevant.
+const TVR_MAP=[
+ [0,0x80,'Offline data authentication was not performed',1],[0,0x40,'SDA failed',1],[0,0x20,'ICC data missing',1],
+ [0,0x10,'Card appears on terminal exception file',1],[0,0x08,'DDA failed',1],[0,0x04,'CDA failed',1],[0,0x02,'SDA selected',0],
+ [1,0x80,'ICC and terminal have different application versions',1],[1,0x40,'Expired application',1],[1,0x20,'Application not yet effective',1],
+ [1,0x10,'Requested service not allowed for card product',1],[1,0x08,'New card',0],
+ [2,0x80,'Cardholder verification was not successful',1],[2,0x40,'Unrecognised CVM',1],[2,0x20,'PIN Try Limit exceeded',1],
+ [2,0x10,'PIN entry required, PIN pad not present or not working',1],[2,0x08,'PIN entry required, PIN pad present, PIN not entered',1],[2,0x04,'Online PIN entered',0],
+ [3,0x80,'Transaction exceeds floor limit',1],[3,0x40,'Lower consecutive offline limit exceeded',1],[3,0x20,'Upper consecutive offline limit exceeded',1],
+ [3,0x10,'Transaction selected randomly for online processing',0],[3,0x08,'Merchant forced transaction online',0],
+ [4,0x80,'Default TDOL used',0],[4,0x40,'Issuer authentication failed',1],[4,0x20,'Script processing failed before final GENERATE AC',1],[4,0x10,'Script processing failed after final GENERATE AC',1]];
+// TSI — Transaction Status Information (tag 9B, 2 bytes) — steps performed.
+const TSI_MAP=[
+ [0,0x80,'Offline data authentication was performed',0],[0,0x40,'Cardholder verification was performed',0],[0,0x20,'Card risk management was performed',0],
+ [0,0x10,'Issuer authentication was performed',0],[0,0x08,'Terminal risk management was performed',0],[0,0x04,'Script processing was performed',0]];
+const CVM_CODE={0x00:'Fail CVM processing',0x01:'Plaintext PIN verified by ICC',0x02:'Enciphered PIN verified online',0x03:'Plaintext PIN by ICC + signature',0x04:'Enciphered PIN verified by ICC',0x05:'Enciphered PIN by ICC + signature',0x1E:'Signature (paper)',0x1F:'No CVM required',0x3F:'No CVM / not applicable'};
+const CVM_COND={0x00:'Always',0x01:'If unattended cash',0x02:'If not unattended/manual cash & not cashback',0x03:'If terminal supports the CVM',0x04:'If manual cash',0x05:'If purchase with cashback',0x06:'If in application currency & under X value',0x07:'If in application currency & over X value',0x08:'If in application currency & under Y value',0x09:'If in application currency & over Y value'};
+const PAN_ENTRY={'00':'Unknown / unspecified','01':'Manual key entry','02':'Magnetic stripe','03':'Bar code','04':'OCR','05':'ICC (chip), CVV reliable','07':'Contactless ICC (chip)','09':'E-commerce / remote','10':'Credential on file','80':'Fallback — chip→magstripe','81':'E-commerce / fallback','90':'Magnetic stripe (full track)','91':'Contactless magnetic stripe','95':'ICC (chip), CVV may be unreliable'};
+const RISKY_ENTRY={'01':'Manual key entry — elevated card-present CNP-style risk','02':'Magstripe — clone/skimming exposure','80':'Magstripe FALLBACK — classic fraud vector','90':'Magstripe full track — clone exposure','95':'Chip data may be unreliable'};
+const PIN_CAP={'0':'Unspecified','1':'Terminal can accept PIN','2':'Terminal cannot accept PIN'};
+const DE39={'00':['Approved','approved'],'01':['Refer to card issuer','referral'],'02':['Refer to card issuer, special condition','referral'],'03':['Invalid merchant','decline'],'04':['Pick up card','pickup'],'05':['Do not honour','decline'],'06':['Error','decline'],'07':['Pick up card, special condition (fraud)','fraud'],'08':['Honour with identification','approved'],'10':['Partial approval','approved'],'12':['Invalid transaction','decline'],'13':['Invalid amount','decline'],'14':['Invalid card number','decline'],'15':['No such issuer','decline'],'19':['Re-enter transaction','decline'],'21':['No action taken','decline'],'25':['Unable to locate record','decline'],'30':['Format error','decline'],'33':['Expired card, pick up','pickup'],'34':['Suspected fraud, pick up','fraud'],'35':['Contact acquirer, pick up','pickup'],'36':['Restricted card, pick up','pickup'],'37':['Call acquirer security, pick up','fraud'],'38':['PIN tries exceeded, pick up','pickup'],'39':['No credit account','decline'],'41':['Lost card, pick up','fraud'],'43':['Stolen card, pick up','fraud'],'51':['Insufficient funds','decline'],'54':['Expired card','decline'],'55':['Incorrect PIN','decline'],'56':['No card record','decline'],'57':['Txn not permitted to cardholder','decline'],'58':['Txn not permitted to terminal','decline'],'59':['Suspected fraud','fraud'],'61':['Exceeds withdrawal amount limit','decline'],'62':['Restricted card','decline'],'63':['Security violation','fraud'],'65':['Exceeds withdrawal frequency limit','decline'],'68':['Response received too late','system'],'75':['Allowable PIN tries exceeded','decline'],'76':['Previous message not found','system'],'91':['Issuer or switch inoperative','system'],'92':['FI not found / routing error','system'],'94':['Duplicate transmission','system'],'96':['System malfunction','system']};
+const CAT_PILL={approved:['ok','approved'],referral:['warnp','referral'],decline:['info','decline'],pickup:['bad','PICK-UP'],fraud:['bad','FRAUD'],system:['warnp','system']};
+const ECI_VISA={'05':['Fully authenticated — liability shift to issuer','ok'],'06':['Attempted (issuer/cardholder not enrolled) — liability shift','warnp'],'07':['Not authenticated / no 3DS — no liability shift','bad']};
+const ECI_MC={'02':['Fully authenticated','ok'],'01':['Attempted','warnp'],'00':['Not authenticated','bad'],'06':['Authenticated (some implementations)','ok']};
+const AVS={'A':['Address matches, ZIP does not','warnp'],'B':['Address matches, ZIP not verified (intl)','warnp'],'C':['Address & ZIP not verified (intl)','warnp'],'D':['Address & ZIP match (intl)','ok'],'F':['Address & ZIP match (UK)','ok'],'G':['Issuer does not support AVS (intl)','warnp'],'I':['Address not verified (intl)','warnp'],'M':['Address & ZIP match (intl)','ok'],'N':['Neither address nor ZIP matches','bad'],'P':['ZIP matches, address not verified (intl)','warnp'],'R':['Retry / system unavailable','warnp'],'S':['AVS not supported','warnp'],'U':['Address information unavailable','warnp'],'W':['9-digit ZIP matches, address does not','warnp'],'X':['9-digit ZIP & address match','ok'],'Y':['Address & 5-digit ZIP match','ok'],'Z':['5-digit ZIP matches, address does not','warnp']};
+const CVV2={'M':['CVV2 match','ok'],'N':['CVV2 NO match','bad'],'P':['Not processed','warnp'],'S':['CVV2 should be on card; merchant says absent','warnp'],'U':['Issuer not certified / no data','warnp'],'Y':['CVV2 match (some implementations)','ok']};
+
+/* ---- FRAUD / RISK tools ---- */
+tool('Fraud / Risk','tvr','TVR Decoder (tag 95)','Decode the 5-byte Terminal Verification Results and highlight fraud/exception indicators.',c=>{
+  c.innerHTML=`<div class="card"><label>TVR (hex, 5 bytes)</label><input id="i" value="0400008000"/><button id="g">Decode</button><div id="o" class="out empty">—</div></div><p class="hint">Each set bit is an EMV terminal verification outcome; flagged ones are fraud/exception-relevant (auth failed, CVM failed, exception file, limits exceeded).</p>`;
+  $('#g',c).onclick=()=>{ try{ const d=decodeBitfield($('#i',c).value,5,TVR_MAP); const nr=d.set.filter(x=>x.risk).length;
+    const head=nr?pill('bad',nr+' risk indicator(s) set'):pill('ok','no risk bits set');
+    const rows=d.set.map(x=>[bitLabel(x.bi,x.mask),x.txt,x.risk?pill('bad','risk'):pill('info','set')]);
+    setOut($('#o',c),`<p>${head}</p>`+(rows.length?kvTable(rows,['Bit','Meaning','']):'<p>All bits clear.</p>'));
+  }catch(e){ setOut($('#o',c),esc(e)); } };
+});
+tool('Fraud / Risk','tsi','TSI Decoder (tag 9B)','Decode the 2-byte Transaction Status Information — which EMV steps actually ran.',c=>{
+  c.innerHTML=`<div class="card"><label>TSI (hex, 2 bytes)</label><input id="i" value="6800"/><button id="g">Decode</button><div id="o" class="out empty">—</div></div><p class="hint">Missing steps are themselves a risk signal — e.g. no cardholder verification or no issuer authentication on a high-value sale.</p>`;
+  $('#g',c).onclick=()=>{ try{ const d=decodeBitfield($('#i',c).value,2,TSI_MAP);
+    const done=new Set(d.set.map(x=>x.txt));
+    const rows=TSI_MAP.map(([bi,mask,txt])=>[bitLabel(bi,mask),txt,done.has(txt)?pill('ok','performed'):pill('warnp','not performed')]);
+    setOut($('#o',c),kvTable(rows,['Bit','Step','Status']));
+  }catch(e){ setOut($('#o',c),esc(e)); } };
+});
+tool('Fraud / Risk','cvmres','CVM Results Decoder (tag 9F34)','Decode the 3-byte CVM Results: method performed, condition, and outcome.',c=>{
+  c.innerHTML=`<div class="card"><label>CVM Results (hex, 3 bytes)</label><input id="i" value="020302"/><button id="g">Decode</button><div id="o" class="out empty">—</div></div><p class="hint">Failed verification, "No CVM", or signature on high amounts are review-worthy.</p>`;
+  $('#g',c).onclick=()=>{ try{ const b=hexToBytes($('#i',c).value); if(b.length!==3) throw 'Expected 3 bytes (6 hex chars)';
+    const code=b[0]&0x3f, failNext=(b[0]&0x40)!==0;
+    const res=b[2]===0x02?pill('ok','Successful'):b[2]===0x01?pill('bad','Failed'):pill('warnp','Unknown');
+    const risk=(b[2]===0x01)||(code===0x00)||(code===0x1f)||(code===0x1e);
+    const rows=[['CVM performed',`${hex2(code)} — ${CVM_CODE[code]||'Unknown'}`],['On failure',failNext?'apply next CV rule':'fail cardholder verification'],['Condition',`${hex2(b[1])} — ${CVM_COND[b[1]]||'Unknown'}`],['Result',res]];
+    setOut($('#o',c),(risk?`<p>${pill('bad','review — weak/failed CVM')}</p>`:`<p>${pill('ok','strong CVM')}</p>`)+kvTable(rows));
+  }catch(e){ setOut($('#o',c),esc(e)); } };
+});
+tool('Fraud / Risk','posentry','POS Entry Mode Analyzer (DE22)','Flag risky PAN entry modes (manual / magstripe / fallback) and cross-check against the Track 2 service code.',c=>{
+  c.innerHTML=`<div class="card"><div class="row"><div><label>DE22 (2–3 digits)</label><input id="i" value="801"/></div><div><label>Service code (optional)</label><input id="s" value="201"/></div></div><button id="g">Analyze</button><div id="o" class="out empty">—</div></div><p class="hint">Service-code position 1 of 2 or 6 means the card is chip-capable; a magstripe/fallback entry then suggests a chip-bypass (fallback) attempt.</p>`;
+  $('#g',c).onclick=()=>{ try{ const d=($('#i',c).value||'').replace(/\D/g,''); if(d.length<2) throw 'Enter at least 2 digits';
+    const pe=d.slice(0,2), pin=d.length>=3?d[2]:'';
+    const risky=RISKY_ENTRY[pe];
+    const rows=[['PAN entry mode',`${pe} — ${PAN_ENTRY[pe]||'Unknown'}`,risky?pill('bad','risk'):pill('ok','ok')]];
+    if(pin) rows.push(['PIN entry capability',`${pin} — ${PIN_CAP[pin]||'Reserved'}`,'']);
+    let extra='';
+    const sc=($('#s',c).value||'').replace(/\D/g,'');
+    if(sc.length===3){ const chipMandated=(sc[0]==='2'||sc[0]==='6'); const magUsed=['02','80','90','95'].includes(pe);
+      rows.push(['Service code pos 1',`${sc[0]} — ${chipMandated?'IC (chip) card':'magstripe / other'}`,'']);
+      if(chipMandated&&magUsed) extra=`<p>${pill('bad','FALLBACK MISMATCH')} chip-capable card (service code ${sc}) read via magstripe/fallback entry ${pe} — classic fallback-fraud signal.</p>`;
+      else extra=`<p>${pill('ok','consistent')} entry mode and service code agree.</p>`;
+    }
+    setOut($('#o',c),(risky?`<p>${pill('bad','risky entry mode')} ${esc(risky)}</p>`:`<p>${pill('ok','low-risk entry mode')}</p>`)+extra+kvTable(rows,['Field','Value','']));
+  }catch(e){ setOut($('#o',c),esc(e)); } };
+});
+tool('Fraud / Risk','de39','Response Code Risk Reference (DE39)','Look up ISO 8583 response codes; pick-up and fraud codes are highlighted.',c=>{
+  c.innerHTML=`<div class="card"><label>Search (code or text) — empty shows all</label><input id="i" placeholder="07 / fraud / pick up / stolen"/><div id="o" class="out"></div></div><p class="hint">Reference values (ISO 8583:1987 / common acquiring use); card schemes extend and override these.</p>`;
+  const render=q=>{ const Q=(q||'').trim().toLowerCase();
+    const rows=Object.entries(DE39).filter(([k,v])=>!Q||k.includes(Q)||v[0].toLowerCase().includes(Q)||v[1].includes(Q)).map(([k,v])=>{ const [cls,lbl]=CAT_PILL[v[1]]; return [k,v[0],pill(cls,lbl)]; });
+    setOut($('#o',c),rows.length?kvTable(rows,['Code','Meaning','Category']):'No match'); };
+  $('#i',c).oninput=e=>render(e.target.value); render('');
+});
+tool('Fraud / Risk','cnp','CNP Auth Result (3DS ECI / AVS / CVV2)','Decode card-not-present authentication outcomes: 3-D Secure ECI, AVS and CVV2 result codes.',c=>{
+  c.innerHTML=`<div class="card"><div class="row"><div><label>Scheme</label><select id="sch"><option value="visa">Visa / Amex / others</option><option value="mc">Mastercard</option></select></div><div><label>ECI</label><input id="eci" value="07"/></div><div><label>AVS</label><input id="avs" value="N"/></div><div><label>CVV2</label><input id="cvv" value="N"/></div></div><button id="g">Decode</button><div id="o" class="out empty">—</div></div><p class="hint">N (no match) on AVS/CVV2 and an unauthenticated ECI are classic card-not-present fraud signals.</p>`;
+  $('#g',c).onclick=()=>{ const map=$('#sch',c).value==='mc'?ECI_MC:ECI_VISA;
+    const e=($('#eci',c).value||'').trim().padStart(2,'0'), a=($('#avs',c).value||'').trim().toUpperCase()[0]||'', v=($('#cvv',c).value||'').trim().toUpperCase()[0]||'';
+    const row=(label,tbl,key)=>{ const hit=tbl[key]; return [label,key||'—',hit?pill(hit[1],hit[0]):pill('warnp','unknown code')]; };
+    const rows=[row('3DS ECI ('+$('#sch',c).value+')',map,e),row('AVS',AVS,a),row('CVV2 / CVC2',CVV2,v)];
+    const bad=[map[e],AVS[a],CVV2[v]].filter(x=>x&&x[1]==='bad').length;
+    setOut($('#o',c),`<p>${bad?pill('bad',bad+' high-risk signal(s)'):pill('ok','no high-risk signals')}</p>`+kvTable(rows,['Signal','Code','Meaning']));
+  };
+});
+
+/* ---- FRAUD / RISK — chargeback, ATC, velocity ---- */
+const CB_VISA={'10.1':['EMV Liability Shift Counterfeit Fraud','fraud'],'10.2':['EMV Liability Shift Non-Counterfeit Fraud','fraud'],'10.3':['Other Fraud — Card-Present','fraud'],'10.4':['Other Fraud — Card-Absent','fraud'],'10.5':['Visa Fraud Monitoring Program','fraud'],'11.1':['Card Recovery Bulletin','authorization'],'11.2':['Declined Authorization','authorization'],'11.3':['No Authorization','authorization'],'12.1':['Late Presentment','processing'],'12.2':['Incorrect Transaction Code','processing'],'12.3':['Incorrect Currency','processing'],'12.4':['Incorrect Account Number','processing'],'12.5':['Incorrect Amount','processing'],'12.6':['Duplicate Processing / Paid by Other Means','processing'],'12.7':['Invalid Data','processing'],'13.1':['Merchandise / Services Not Received','consumer'],'13.2':['Cancelled Recurring','consumer'],'13.3':['Not as Described / Defective','consumer'],'13.4':['Counterfeit Merchandise','consumer'],'13.5':['Misrepresentation','consumer'],'13.6':['Credit Not Processed','consumer'],'13.7':['Cancelled Merchandise / Services','consumer'],'13.8':['Original Credit Transaction Not Accepted','consumer'],'13.9':['Non-Receipt of Cash / Load Value','consumer']};
+const CB_MC={'4837':['No Cardholder Authorization','fraud'],'4840':['Fraudulent Processing of Transactions','fraud'],'4849':['Questionable Merchant Activity','fraud'],'4863':['Cardholder Does Not Recognize — Potential Fraud','fraud'],'4870':['Chip Liability Shift','fraud'],'4871':['Chip/PIN Liability Shift','fraud'],'4807':['Warning Bulletin File','authorization'],'4808':['Authorization-Related Chargeback','authorization'],'4812':['Account Number Not on File','authorization'],'4831':['Transaction Amount Differs','processing'],'4834':['Duplicate Processing','processing'],'4842':['Late Presentment','processing'],'4846':['Correct Transaction Currency Code Not Provided','processing'],'4853':['Cardholder Dispute','consumer'],'4855':['Goods or Services Not Provided','consumer'],'4859':['Addendum, No-show, or ATM Dispute','consumer'],'4860':['Credit Not Processed','consumer']};
+const CB_PILL={fraud:['bad','FRAUD'],authorization:['warnp','auth'],processing:['info','processing'],consumer:['info','consumer']};
+
+tool('Fraud / Risk','chargeback','Chargeback Reason Code Reference','Look up Visa / Mastercard chargeback (dispute) reason codes; fraud-category codes are highlighted.',c=>{
+  c.innerHTML=`<div class="card"><div class="row"><div><label>Scheme</label><select id="sch"><option value="visa">Visa</option><option value="mc">Mastercard</option></select></div><div><label>Search (code or text)</label><input id="i" placeholder="fraud / 4837 / 10.4 / counterfeit"/></div></div><div id="o" class="out"></div></div><p class="hint">Reference subset; schemes revise these periodically. Use for triage / mapping, not as the authoritative rulebook.</p>`;
+  const render=()=>{ const tbl=$('#sch',c).value==='mc'?CB_MC:CB_VISA; const Q=($('#i',c).value||'').trim().toLowerCase();
+    const rows=Object.entries(tbl).filter(([k,v])=>!Q||k.toLowerCase().includes(Q)||v[0].toLowerCase().includes(Q)||v[1].includes(Q)).map(([k,v])=>{ const [cls,lbl]=CB_PILL[v[1]]; return [k,v[0],pill(cls,lbl)]; });
+    setOut($('#o',c),rows.length?kvTable(rows,['Code','Description','Category']):'No match'); };
+  $('#sch',c).onchange=render; $('#i',c).oninput=render; render();
+});
+tool('Fraud / Risk','atc','ATC Anomaly Analyzer (9F36)','Check a sequence of Application Transaction Counters for duplicates, out-of-sequence values and large gaps — clone / replay indicators.',c=>{
+  c.innerHTML=`<div class="card"><label>ATC values (one per line or comma/space separated, in transaction order)</label><textarea id="i" style="min-height:90px">0010
+0011
+0011
+0013
+0012</textarea><div class="row"><div><label>Mode</label><select id="m"><option value="hex">Hex (EMV native)</option><option value="dec">Decimal</option></select></div><div><label>Gap threshold</label><input id="g" value="10"/></div></div><button id="b">Analyze</button><div id="o" class="out empty">—</div></div><p class="hint">ATC must increase monotonically per card. A duplicate or decrease suggests a cloned card / replay; a large jump can mean transactions occurred on another (cloned) terminal.</p>`;
+  $('#b',c).onclick=()=>{ try{ const toks=($('#i',c).value||'').split(/[\s,]+/).filter(Boolean); const hex=$('#m',c).value==='hex'; const gap=parseInt($('#g',c).value)||10;
+    if(toks.length<2) throw 'Enter at least 2 ATC values';
+    const vals=toks.map(t=>{ const n=hex?parseInt(cleanHex(t)||'x',16):parseInt(t,10); if(isNaN(n)) throw `Invalid ${hex?'hex':'decimal'} value: ${t}`; return n; });
+    let dup=0,dec=0,big=0; const rows=vals.map((v,i)=>{ if(i===0) return [i+1,hex2b(v),'—',pill('info','start')];
+      const d=v-vals[i-1]; let f; if(d===0){dup++;f=pill('bad','DUPLICATE');} else if(d<0){dec++;f=pill('bad','DECREASE');} else if(d>gap){big++;f=pill('warnp','gap '+d);} else f=pill('ok','+'+d);
+      return [i+1,hex2b(v),(d>=0?'+':'')+d,f]; });
+    const bad=dup+dec; const head=bad?pill('bad',`${bad} sequence anomaly(ies)`):(big?pill('warnp',`${big} large gap(s)`):pill('ok','clean monotonic sequence'));
+    setOut($('#o',c),`<p>${head}</p>`+kvTable(rows,['#','ATC','Δ','Flag']));
+  }catch(e){ setOut($('#o',c),esc(e)); } };
+});
+function hex2b(n){ return n.toString(16).toUpperCase().padStart(4,'0'); }
+tool('Fraud / Risk','velocity','Velocity / Fraud-Rule Sandbox','Run simple fraud rules over a synthetic transaction list: velocity, card-testing, high amount, cross-border, risky entry.',c=>{
+  c.innerHTML=`<div class="card"><label>Transactions — <code>time, amount, pan, country, entry, result</code> (one per line)</label><textarea id="i" style="min-height:130px">10:00, 5.00, 4111, US, 05, DECLINED
+10:01, 5.00, 4111, US, 05, DECLINED
+10:01, 5.00, 4111, US, 05, DECLINED
+10:02, 5.00, 4111, US, 05, APPROVED
+10:05, 1200.00, 4111, GB, 80, APPROVED
+11:30, 20.00, 5500, FR, 09, APPROVED</textarea><div class="row"><div><label>Home country</label><input id="hc" value="US"/></div><div><label>High-amount ≥</label><input id="amt" value="1000"/></div><div><label>Velocity count</label><input id="vc" value="4"/></div><div><label>Window (min)</label><input id="vw" value="10"/></div></div><button id="b">Run rules</button><div id="o" class="out empty">—</div></div><p class="hint">Educational sandbox — synthetic data only. time = HH:MM(:SS). Rules: VELOCITY (≥N same-PAN txns in window), CARD-TESTING (≥3 consecutive declines), HIGH-AMT, CROSS-BORDER, ENTRY (manual/magstripe/fallback).</p>`;
+  const RISKY=new Set(['01','02','80','90','95']);
+  $('#b',c).onclick=()=>{ try{
+    const home=($('#hc',c).value||'').trim().toUpperCase(), amt=parseFloat($('#amt',c).value)||Infinity, vc=parseInt($('#vc',c).value)||4, vw=parseInt($('#vw',c).value)||10;
+    const tmin=s=>{ const p=s.split(':').map(Number); return p[0]*60+(p[1]||0)+(p[2]?p[2]/60:0); };
+    const txs=($('#i',c).value||'').split(/\n/).map(l=>l.trim()).filter(Boolean).map(l=>{ const p=l.split(',').map(x=>x.trim()); return {time:tmin(p[0]||'0'),amount:parseFloat((p[1]||'0').replace(/[^0-9.]/g,''))||0,pan:p[2]||'?',country:(p[3]||'').toUpperCase(),entry:p[4]||'',result:(p[5]||'').toUpperCase(),raw:l}; });
+    if(!txs.length) throw 'No transactions parsed';
+    // card-testing: consecutive declines per pan (input order)
+    const run={}; txs.forEach(t=>{ const dec=t.result.startsWith('DECL'); if(dec){ run[t.pan]=(run[t.pan]||0)+1; t.cardTest=run[t.pan]>=3; } else { t.cardTest=(run[t.pan]||0)>=3; run[t.pan]=0; } });
+    const counts={VELOCITY:0,'CARD-TESTING':0,'HIGH-AMT':0,'CROSS-BORDER':0,ENTRY:0};
+    const pmap={VELOCITY:'bad','CARD-TESTING':'bad','HIGH-AMT':'warnp','CROSS-BORDER':'warnp',ENTRY:'warnp'};
+    const rows=txs.map(t=>{ const r=[];
+      const vel=txs.filter(o=>o.pan===t.pan && o.time<=t.time && o.time>=t.time-vw).length; if(vel>=vc) r.push('VELOCITY');
+      if(t.cardTest) r.push('CARD-TESTING');
+      if(t.amount>=amt) r.push('HIGH-AMT');
+      if(home && t.country && t.country!==home) r.push('CROSS-BORDER');
+      if(RISKY.has(t.entry)) r.push('ENTRY');
+      r.forEach(x=>counts[x]++);
+      const cell=r.length?r.map(x=>pill(pmap[x],x)).join(' '):'—';
+      return [esc(t.raw),cell]; });
+    const fired=Object.entries(counts).filter(([,n])=>n>0).map(([k,n])=>`${k}: ${n}`);
+    const head=fired.length?pill('bad',fired.join('  ·  ')):pill('ok','no rules fired');
+    setOut($('#o',c),`<p>${head}</p>`+kvTable(rows,['Transaction','Rules fired']));
   }catch(e){ setOut($('#o',c),esc(e)); } };
 });
 
